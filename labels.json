@@ -1,0 +1,31 @@
+{
+  "maps": {
+    "rb_map_01_storm_preparation": { "en": "Precipice (Storm Preparation)", "ru": "Подготовка к шторму" },
+    "rb_map_02_storm_aftermath": { "en": "Aftermath", "ru": "Последствия шторма" },
+    "rb_map_03_incommunicado": { "en": "Incommunicado", "ru": "Без связи" },
+    "rb_map_04_salt_mines": { "en": "Sunken (Salt Mines)", "ru": "Соляные шахты" },
+    "rb_map_05_dam_break": { "en": "Deluge (Dam Break)", "ru": "Прорыв плотины" },
+    "rb_map_06_sinkholes": { "en": "Sojourn / Sinkholes", "ru": "Провалы" },
+    "rb_map_07_rail_failure": { "en": "Sandswept (Rail Failure)", "ru": "Крушение на ж/д" },
+    "rb_map_08_contamination": { "en": "Contamination", "ru": "Заражение" },
+    "rb_map_09_sand_storm": { "en": "Kernel (Sand Storm)", "ru": "Песчаная буря" },
+    "rb_map_10_geothermal": { "en": "Washout (Geothermal)", "ru": "Геотермальная" },
+    "rb_map_11_spring_renewal": { "en": "Spring Renewal (DLC)", "ru": "Весеннее возрождение (DLC)" },
+    "rb_map_12_autumn_finds": { "en": "Autumn Finds (DLC)", "ru": "Осенние находки (DLC)" }
+  },
+  "resources": {
+    "0": { "en": "Reserved slot 0 (usually 0)", "ru": "Служебный слот 0 (обычно 0)" },
+    "1": { "en": "Reserved slot 1 (usually 0)", "ru": "Служебный слот 1 (обычно 0)" },
+    "2": { "en": "Reserved slot 2 (usually 0)", "ru": "Служебный слот 2 (обычно 0)" },
+    "3": { "en": "Reserved slot 3 (usually 0)", "ru": "Служебный слот 3 (обычно 0)" },
+    "4": { "en": "Logs", "ru": "Брёвна (Logs)" },
+    "5": { "en": "Steel Beams", "ru": "Стальные балки (Steel Beams)" },
+    "6": { "en": "Concrete Slabs", "ru": "Бетонные плиты (Concrete Slabs)" },
+    "7": { "en": "Steel Pipes", "ru": "Стальные трубы (Steel Pipes)" },
+    "8": { "en": "Concrete Piles", "ru": "Бетонные сваи (Concrete Piles)" },
+    "9": { "en": "Reserved slot 9", "ru": "Служебный слот 9" },
+    "10": { "en": "Reserved slot 10", "ru": "Служебный слот 10" },
+    "11": { "en": "Reserved slot 11", "ru": "Служебный слот 11" }
+  },
+  "primary_resource_indices": [4, 5, 6, 7, 8]
+}
