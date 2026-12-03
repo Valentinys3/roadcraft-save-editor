@@ -6,7 +6,7 @@ DEFAULT_LANG = "en"
 
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
-        "window_title": "RoadCraft — Save Editor (SSF1)",
+        "window_title": "RoadCraft — Save Editor v1.0.1 (SSF1)",
         "slot_label": "Save slot:",
         "btn_refresh": "Refresh",
         "btn_open_file": "Open file...",
@@ -102,7 +102,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "file_dialog_title": "Select CompleteSave File",
         "file_dialog_filter_save": "RoadCraft CompleteSave",
         "file_dialog_filter_all": "All files",
-        "status_loaded": "{path}  |  JSON: {raw:,} B, zlib: {comp:,} B, MD5: {md5}...",
+        "status_loaded": "{path}  |  JSON: {raw:,} B, zlib: {comp:,} B ({chunks} ch.), MD5: {md5}...",
         "unnamed_company": "unnamed",
         "slot_read_error": "[read error]",
         "size_kb": "KB",
@@ -112,7 +112,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "field_resource": "Resource [{idx}]",
     },
     "ru": {
-        "window_title": "RoadCraft — Редактор сохранений (SSF1)",
+        "window_title": "RoadCraft — Редактор сохранений v1.0.1 (SSF1)",
         "slot_label": "Слот:",
         "btn_refresh": "Обновить",
         "btn_open_file": "Открыть файл...",
@@ -209,7 +209,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "file_dialog_title": "Выберите файл CompleteSave",
         "file_dialog_filter_save": "RoadCraft CompleteSave",
         "file_dialog_filter_all": "Все файлы",
-        "status_loaded": "{path}  |  JSON: {raw:,} Б, zlib: {comp:,} Б, MD5: {md5}...",
+        "status_loaded": "{path}  |  JSON: {raw:,} Б, zlib: {comp:,} Б ({chunks} ч.), MD5: {md5}...",
         "unnamed_company": "без названия",
         "slot_read_error": "[ошибка чтения]",
         "size_kb": "КБ",

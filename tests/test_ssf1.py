@@ -79,8 +79,77 @@ class TestSSF1Codec(unittest.TestCase):
         with self.assertRaises(SSF1Error):
             unpack_ssf1(bytes(valid[:30]))
 
+        # Invalid raw JSON
         with self.assertRaises(SSF1Error):
             pack_ssf1_raw("{not valid json")
+
+    def test_multichunk_large_saves_and_chunk_size_preservation(self) -> None:
+        """Reproduce large multi-chunk SSF1 saves (like >512 KB JSON split into 3+ zlib chunks)."""
+        large_buildings = [
+            {
+                "name": f"building_item_{i:04d}",
+                "position": {"x": i * 1.25, "y": 10.5, "z": -i * 0.75},
+                "isDone": (i % 2 == 0),
+                "notes": "roadcraft_multichunk_payload_" + ("x" * 120),
+            }
+            for i in range(4500)
+        ]
+        large_save = {
+            "SslType": "SaveObject",
+            "SslValue": {
+                "companyName": "BigCampaignCo",
+                "money": 999999,
+                "xp": 123456,
+                "recoveryCoins": {
+                    "rb_map_11_spring_renewal": 0,
+                    "rb_map_13_oasis_delta": 5,
+                },
+                "fobsResources": {
+                    "rb_map_11_spring_renewal": {"resources": [0, 0, 0, 0, 10, 20, 30, 40, 50, 0, 0, 0]},
+                },
+                "buildings": {"rb_map_11_spring_renewal": large_buildings},
+            },
+        }
+
+        # Test both 256 KiB and 512 KiB chunk sizes
+        for chunk_sz in (262_144, 524_288):
+            with self.subTest(chunk_size=chunk_sz):
+                packed = pack_ssf1(large_save, chunk_size=chunk_sz)
+                unpacked, meta = unpack_ssf1(packed)
+                self.assertGreaterEqual(meta.chunk_count, 2)
+                self.assertEqual(meta.chunk_size, chunk_sz)
+                self.assertEqual(unpacked, large_save)
+
+                # Byte-exact roundtrip preserving chunk_size
+                raw_text, meta_raw = unpack_ssf1_raw(packed)
+                repacked = pack_ssf1_bytes(
+                    raw_text.encode("utf-8"),
+                    flag=meta_raw.flag,
+                    chunk_size=meta_raw.chunk_size,
+                )
+                self.assertEqual(repacked, packed)
+
+                # Edit & repack with detected chunk_size
+                unpacked["SslValue"]["recoveryCoins"]["rb_map_11_spring_renewal"] = 150
+                edited_bytes = pack_ssf1(unpacked, flag=meta.flag, chunk_size=meta.chunk_size)
+                after, meta_after = unpack_ssf1(edited_bytes)
+                self.assertEqual(meta_after.chunk_size, chunk_sz)
+                self.assertEqual(after["SslValue"]["recoveryCoins"]["rb_map_11_spring_renewal"], 150)
+
+        # Truncated second chunk must raise SSF1Error cleanly
+        import hashlib
+        import struct
+
+        packed_3 = pack_ssf1(large_save, chunk_size=262_144)
+        truncated_body = packed_3[53:-20]
+        bad_header = (
+            b"SSF1"
+            + struct.pack("<QQ", len(truncated_body), len(packed_3))
+            + hashlib.md5(truncated_body).hexdigest().encode("ascii")
+            + bytes([3])
+        )
+        with self.assertRaises(SSF1Error):
+            unpack_ssf1(bad_header + truncated_body)
 
     def test_optional_local_sample_saves_via_env(self) -> None:
         """Optionally verify byte-exact container roundtrip if ROADCRAFT_SAMPLE_SAVES_DIR is set."""

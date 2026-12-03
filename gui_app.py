@@ -451,6 +451,7 @@ class RoadCraftSaveEditorApp(tk.Tk):
                 path=self.current_path,
                 raw=self.meta.raw_size,
                 comp=self.meta.compressed_size,
+                chunks=self.meta.chunk_count,
                 md5=self.meta.md5_hex[:12],
             )
         )
@@ -854,11 +855,19 @@ class RoadCraftSaveEditorApp(tk.Tk):
         try:
             if selected is self.tab_raw or self.tab_raw.is_dirty:
                 parsed = self.tab_raw.parse_current_json()
-                packed = pack_ssf1_raw(self.tab_raw.get_raw_text(), flag=self.meta.flag)
+                packed = pack_ssf1_raw(
+                    self.tab_raw.get_raw_text(),
+                    flag=self.meta.flag,
+                    chunk_size=self.meta.chunk_size,
+                )
                 self.save_obj = parsed
             else:
                 self._apply_gui_tabs_to_obj()
-                packed = pack_ssf1(self.save_obj, flag=self.meta.flag)
+                packed = pack_ssf1(
+                    self.save_obj,
+                    flag=self.meta.flag,
+                    chunk_size=self.meta.chunk_size,
+                )
 
             _, new_meta = unpack_ssf1(packed)
             backup_path = create_backup(self.current_path, self.backup_root)

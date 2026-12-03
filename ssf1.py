@@ -17,7 +17,10 @@ from pathlib import Path
 from typing import Any
 
 SSF1_MAGIC = b"SSF1"
-SSF1_HEADER_SIZE = 61  # 4 magic + 8 body_len + 8 raw_len + 32 md5 + 1 flag + 4 raw_len + 4 comp_len
+SSF1_PREFIX_SIZE = 53  # 4 magic + 8 body_len + 8 raw_len + 32 md5 + 1 flag
+SSF1_CHUNK_HEADER_SIZE = 8  # 4 chunk_raw_len + 4 chunk_comp_len
+SSF1_HEADER_SIZE = SSF1_PREFIX_SIZE + SSF1_CHUNK_HEADER_SIZE  # 61 bytes minimum for 1 chunk
+DEFAULT_CHUNK_SIZE = 524_288  # 512 KiB standard Saber SSF1 chunk size
 DEFAULT_EXE_NAME = "Roadcraft - Retail.exe"
 
 
@@ -31,6 +34,8 @@ class SSF1Meta:
     raw_size: int = 0
     compressed_size: int = 0
     md5_hex: str = ""
+    chunk_count: int = 1
+    chunk_size: int = DEFAULT_CHUNK_SIZE
 
 
 @dataclass
@@ -64,7 +69,7 @@ class SaveSlotInfo:
 
 
 def unpack_ssf1_raw(data: bytes) -> tuple[str, SSF1Meta]:
-    """Validate and decompress an SSF1 CompleteSave binary into a UTF-8 JSON string and metadata."""
+    """Validate and decompress a single- or multi-chunk SSF1 CompleteSave binary into UTF-8 JSON."""
     if len(data) < SSF1_HEADER_SIZE:
         raise SSF1Error(f"File is too short ({len(data)} bytes, minimum {SSF1_HEADER_SIZE}).")
 
@@ -79,9 +84,7 @@ def unpack_ssf1_raw(data: bytes) -> tuple[str, SSF1Meta]:
         raise SSF1Error("Corrupted ASCII MD5 hash in header.") from exc
 
     flag = data[52]
-    raw_len_32, comp_len_32 = struct.unpack_from("<II", data, 53)
-
-    body = data[53:]
+    body = data[SSF1_PREFIX_SIZE:]
     if len(body) != body_len:
         raise SSF1Error(
             f"Payload length mismatch: header says {body_len}, actual {len(body)}."
@@ -93,21 +96,53 @@ def unpack_ssf1_raw(data: bytes) -> tuple[str, SSF1Meta]:
             f"MD5 checksum mismatch: stored {stored_md5}, computed {actual_md5}."
         )
 
-    comp_data = data[61:]
-    if len(comp_data) != comp_len_32:
-        raise SSF1Error(
-            f"Compressed length mismatch: header says {comp_len_32}, actual {len(comp_data)}."
-        )
+    raw_chunks: list[bytes] = []
+    total_comp_size = 0
+    pos = 0
+    chunk_idx = 0
 
-    try:
-        raw_bytes = zlib.decompress(comp_data)
-    except zlib.error as exc:
-        raise SSF1Error(f"zlib decompression failed: {exc}") from exc
+    while pos < len(body):
+        if pos + SSF1_CHUNK_HEADER_SIZE > len(body):
+            raise SSF1Error(
+                f"Truncated chunk #{chunk_idx} header at body offset {pos} (body length {len(body)})."
+            )
+        chunk_raw_len, chunk_comp_len = struct.unpack_from("<II", body, pos)
+        pos += SSF1_CHUNK_HEADER_SIZE
 
-    if len(raw_bytes) != raw_len_32 or len(raw_bytes) != raw_len_64:
+        if pos + chunk_comp_len > len(body):
+            raise SSF1Error(
+                f"Chunk #{chunk_idx} compressed length overflow: header says {chunk_comp_len}, "
+                f"remaining {len(body) - pos} bytes."
+            )
+
+        chunk_comp = body[pos : pos + chunk_comp_len]
+        pos += chunk_comp_len
+        total_comp_size += chunk_comp_len
+
+        try:
+            chunk_raw = zlib.decompress(chunk_comp)
+        except zlib.error as exc:
+            raise SSF1Error(
+                f"zlib decompression failed on chunk #{chunk_idx} (flag={flag}): {exc}"
+            ) from exc
+
+        if len(chunk_raw) != chunk_raw_len:
+            raise SSF1Error(
+                f"Chunk #{chunk_idx} decompressed length mismatch: header says {chunk_raw_len}, "
+                f"actual {len(chunk_raw)}."
+            )
+
+        raw_chunks.append(chunk_raw)
+        chunk_idx += 1
+
+    if not raw_chunks:
+        raise SSF1Error("SSF1 payload contains no compressed chunks.")
+
+    raw_bytes = b"".join(raw_chunks)
+    if len(raw_bytes) != raw_len_64:
         raise SSF1Error(
-            f"Decompressed JSON length mismatch: {len(raw_bytes)} "
-            f"(header: {raw_len_64} / {raw_len_32})."
+            f"Total decompressed JSON length mismatch: header says {raw_len_64}, "
+            f"actual {len(raw_bytes)} across {len(raw_chunks)} chunk(s)."
         )
 
     try:
@@ -115,11 +150,14 @@ def unpack_ssf1_raw(data: bytes) -> tuple[str, SSF1Meta]:
     except UnicodeDecodeError as exc:
         raise SSF1Error(f"UTF-8 decoding failed: {exc}") from exc
 
+    detected_chunk_size = len(raw_chunks[0]) if len(raw_chunks) > 1 else DEFAULT_CHUNK_SIZE
     meta = SSF1Meta(
         flag=flag,
         raw_size=len(raw_bytes),
-        compressed_size=len(comp_data),
+        compressed_size=total_comp_size,
         md5_hex=actual_md5,
+        chunk_count=len(raw_chunks),
+        chunk_size=detected_chunk_size,
     )
     return json_text, meta
 
@@ -136,10 +174,25 @@ def unpack_ssf1(data: bytes) -> tuple[dict[str, Any], SSF1Meta]:
     return parsed, meta
 
 
-def pack_ssf1_bytes(raw_bytes: bytes, flag: int = 3) -> bytes:
-    """Compress raw UTF-8 JSON bytes and wrap them in a valid SSF1 container with MD5."""
-    comp_bytes = zlib.compress(raw_bytes)
-    body = struct.pack("<II", len(raw_bytes), len(comp_bytes)) + comp_bytes
+def pack_ssf1_bytes(
+    raw_bytes: bytes,
+    flag: int = 3,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> bytes:
+    """Compress raw UTF-8 JSON bytes into 1+ zlib chunks and wrap in a valid SSF1 container."""
+    effective_chunk_size = chunk_size if chunk_size > 0 else DEFAULT_CHUNK_SIZE
+    body_parts: list[bytes] = []
+
+    if not raw_bytes:
+        comp = zlib.compress(b"")
+        body_parts.append(struct.pack("<II", 0, len(comp)) + comp)
+    else:
+        for offset in range(0, len(raw_bytes), effective_chunk_size):
+            part = raw_bytes[offset : offset + effective_chunk_size]
+            comp = zlib.compress(part)
+            body_parts.append(struct.pack("<II", len(part), len(comp)) + comp)
+
+    body = b"".join(body_parts)
     md5_ascii = hashlib.md5(body).hexdigest().lower().encode("ascii")
 
     header = (
@@ -151,7 +204,11 @@ def pack_ssf1_bytes(raw_bytes: bytes, flag: int = 3) -> bytes:
     return header + body
 
 
-def pack_ssf1_raw(json_text: str, flag: int = 3) -> bytes:
+def pack_ssf1_raw(
+    json_text: str,
+    flag: int = 3,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> bytes:
     """Validate UTF-8 JSON text and pack it into an SSF1 binary container."""
     try:
         parsed = json.loads(json_text)
@@ -161,13 +218,17 @@ def pack_ssf1_raw(json_text: str, flag: int = 3) -> bytes:
         raise SSF1Error("Root JSON element must be an object.")
 
     compact_text = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
-    return pack_ssf1_bytes(compact_text.encode("utf-8"), flag=flag)
+    return pack_ssf1_bytes(compact_text.encode("utf-8"), flag=flag, chunk_size=chunk_size)
 
 
-def pack_ssf1(obj: dict[str, Any], flag: int = 3) -> bytes:
+def pack_ssf1(
+    obj: dict[str, Any],
+    flag: int = 3,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> bytes:
     """Serialize a Python dict into an SSF1 binary container."""
     compact_text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
-    return pack_ssf1_raw(compact_text, flag=flag)
+    return pack_ssf1_raw(compact_text, flag=flag, chunk_size=chunk_size)
 
 
 def load_save_file(path: Path) -> tuple[dict[str, Any], SSF1Meta]:
